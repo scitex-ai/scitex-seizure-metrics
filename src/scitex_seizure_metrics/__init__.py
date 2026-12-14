@@ -8,6 +8,7 @@ Public API:
 - forecasting.sweep_thresholds(proba, times, seizures, policy, ...)
 - forecasting.sweep_policies(proba, times, seizures, policies, ...)
 - forecasting.bootstrap_ci(values, n_boot, ci, rng_seed)
+- sampled_events.evaluate_sampled_events(scores, labels, *, threshold, seizure_ids=None, patient_ids=None, name="") — event-sampled data (AUC, seizure-level sensitivity; FP/hr and time in warning refused as NaN)
 - bridge.sample_to_alarm(...) / bridge.alarm_to_sample(...)
 - sensitivity_tiw.sensitivity_tiw_curve(scores, policy, labels|seizure_times, ...) — empirical sensitivity vs time-in-warning (Karoly 2017 Fig 6)
 - sensitivity_tiw.{chance_sensitivity, binomial_above_chance, surrogate_above_chance}
@@ -39,6 +40,7 @@ from . import (
     papers,
     plots,
     report,
+    sampled_events,
     sensitivity_tiw,
     surrogates,
 )
@@ -55,6 +57,7 @@ __all__ = [
     "papers",
     "plots",
     "report",
+    "sampled_events",
     "sensitivity_tiw",
     "surrogates",
     "AlarmPolicy",

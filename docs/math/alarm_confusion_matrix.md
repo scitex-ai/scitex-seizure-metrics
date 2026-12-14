@@ -1,5 +1,15 @@
 # The Alarm Confusion Matrix: Definitions and the SPH/SOP Framework
 
+> **Update (0.3.0).** Ratios no longer mix units. Alarm precision is
+> `useful_alarm_fraction` = useful alarms / decided alarms (`ppv` is an
+> alias); `forecasting_f1` uses a one-to-one alarm-seizure matching; TN
+> counts SOP-long interictal opportunities with no counted false alarm
+> (several false alarms in one opportunity count once); FP/hr counts only
+> false alarms in the denominator time; zero denominators give NaN. Alarms
+> whose window runs into unobserved time without a seizure are censored.
+> The module docstrings of `_classification.py` and `_outcomes.py` are
+> authoritative where this page differs.
+
 This document defines the forecasting-regime confusion matrix implemented
 in `scitex_seizure_metrics._classification` (shipped in v0.2.0) and wired
 into `forecasting.evaluate` / `evaluate_stream`. It explains the

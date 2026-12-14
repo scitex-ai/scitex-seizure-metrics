@@ -197,7 +197,9 @@ def surrogate_above_chance(
     # (the same warning-state view the curve uses).
     thr = float(threshold)
     above = scores >= thr
-    obs_tiw = tiw_fraction(times[above], policy=policy, total_T=total_T)
+    obs_tiw = tiw_fraction(
+        times[above], policy=policy, total_T=total_T, t_start=float(times.min())
+    )
     obs_sens = sensitivity_of(times[above], seizures, policy=policy)
     n_caught = int(round(obs_sens * seizures.size))
 
