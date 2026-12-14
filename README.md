@@ -2,7 +2,7 @@
 
 <p align="center">
   <a href="https://scitex.ai">
-    <img src="docs/scitex-logo-blue-cropped.png" alt="SciTeX" width="400">
+    <img src="docs/scitex-icon-navy-inverted.png" alt="SciTeX" width="80">
   </a>
 </p>
 
@@ -466,7 +466,7 @@ All four settings pass in **both** directions. Reproduce with `python examples/0
 
 `scitex-seizure-metrics` is part of [**SciTeX**](https://scitex.ai). Install via the umbrella with `pip install scitex[seizure-metrics]` to use as `scitex.seizure_metrics` (the seizure-evaluation surface re-exported from this peer; equivalent to `scitex-ml[seizure]` / `scitex_ml.metrics.seizure` for users who only want this slice without the rest of `scitex-ml`).
 
->Four Freedoms for Research
+>Four Freedoms for Scientific Research
 >
 >0. The freedom to **run** your research anywhere — your machine, your terms.
 >1. The freedom to **study** how every step works — from raw data to final manuscript.
