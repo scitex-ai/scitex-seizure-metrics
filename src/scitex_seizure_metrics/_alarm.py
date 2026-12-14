@@ -4,30 +4,41 @@ Stays private (leading underscore): the public surface is forecasting.evaluate
 and forecasting.evaluate_stream. These helpers are documented only because
 they're called from tests for correctness verification.
 """
+
 from __future__ import annotations
 
 import numpy as np
 
 
-def proba_stream_to_alarms(proba: np.ndarray, times: np.ndarray,
-                           threshold: float, refractory_seconds: float,
-                           merge_consecutive: bool = True) -> np.ndarray:
+def proba_stream_to_alarms(
+    proba: np.ndarray,
+    times: np.ndarray,
+    threshold: float,
+    refractory_seconds: float,
+    merge_consecutive: bool = True,
+    max_gap_seconds: float | None = None,
+) -> np.ndarray:
     """Threshold + dedupe a continuous prediction stream into alarm times.
 
     Args:
-        proba: 1-D continuous predictions in [0, 1].
-        times: matching timestamps (seconds since recording start).
+        proba: 1-D continuous predictions (finite).
+        times: matching, strictly increasing timestamps (seconds).
         threshold: alarm-candidate fires when proba >= threshold.
         refractory_seconds: minimum gap between consecutive alarms.
         merge_consecutive: if True, contiguous above-threshold runs count
             as one alarm at the first window; subsequent suppressions are
             in addition to the refractory rule.
+        max_gap_seconds: if given, two samples further apart than this are
+            not contiguous: an above-threshold run never spans a data gap,
+            so the first window after a gap can raise a new alarm.
 
     Returns:
         Sorted np.ndarray of alarm times.
     """
-    proba = np.asarray(proba, dtype=float).ravel()
-    times = np.asarray(times, dtype=float).ravel()
+    from ._validate import finite_1d, stream_times
+
+    proba = finite_1d("proba", proba)
+    times = stream_times(times)
     if proba.shape != times.shape:
         raise ValueError(f"shape mismatch: {proba.shape} vs {times.shape}")
     above = proba >= threshold
@@ -37,6 +48,9 @@ def proba_stream_to_alarms(proba: np.ndarray, times: np.ndarray,
         if above.size == 0:
             return np.array([])
         prev = np.concatenate([[False], above[:-1]])
+        if max_gap_seconds is not None and above.size > 1:
+            gap = np.concatenate([[False], np.diff(times) > max_gap_seconds])
+            prev = prev & ~gap
         edges = above & ~prev
         candidates = times[edges]
     else:
@@ -51,8 +65,7 @@ def proba_stream_to_alarms(proba: np.ndarray, times: np.ndarray,
     return candidates
 
 
-def alarm_match(alarms: np.ndarray, seizures: np.ndarray,
-                sph: float, sop: float):
+def alarm_match(alarms: np.ndarray, seizures: np.ndarray, sph: float, sop: float):
     """Per-seizure-and-per-alarm match under SPH/SOP semantics.
 
     A seizure at t_s is caught iff some alarm fires at t_a with
@@ -75,8 +88,9 @@ def alarm_match(alarms: np.ndarray, seizures: np.ndarray,
     return sc, au
 
 
-def interictal_seconds(total_seconds: float, seizures: np.ndarray,
-                       sop: float, sph: float = 0.0) -> float:
+def interictal_seconds(
+    total_seconds: float, seizures: np.ndarray, sop: float, sph: float = 0.0
+) -> float:
     """Total seconds NOT inside any seizure-related exclusion window.
 
     The Mormann tradition: FP/hr should be normalised by interictal-only

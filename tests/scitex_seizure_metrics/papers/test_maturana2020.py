@@ -1,5 +1,6 @@
 """Smoke test for papers.maturana2020.metrics()."""
 import numpy as np
+
 from scitex_seizure_metrics.papers import maturana2020
 
 

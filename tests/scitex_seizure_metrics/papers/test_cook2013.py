@@ -1,5 +1,6 @@
 """Smoke test for papers.cook2013.metrics()."""
 import numpy as np
+
 from scitex_seizure_metrics.papers import cook2013
 
 
