@@ -10,6 +10,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Metric-semantics fixes from an independent review. Several reported
 numbers change; see "Changed (breaking)".
 
+### Surrogates, validation and tests
+
+- **Surrogates use the alarm policy.** Surrogate alarms are drawn on
+  observed time only, moved to the cadence grid of their segment and
+  thinned by the refractory period, then scored by the same code as the
+  observed alarms (`_surrogate_null`). The old draw used
+  `T - SOP - SPH` with no policy. `evaluate` warns when the observed
+  alarms violate the policy's refractory period.
+- **History-based surrogates use history.** `persistence` now raises an
+  alarm right after every history seizure (was one random alarm);
+  `from_history` is causal (running mean interval). Both raise without a
+  history instead of falling back to uniform alarms; `evaluate` passes
+  `surrogate_history` (default: the evaluated seizures). `circadian` /
+  `multidien` warn instead of padding with uniform alarms. Built-in
+  `poisson` takes `min_gap_seconds`. `from_history(...,
+  seizure_history_seconds=)` is a deprecated alias of `history=`.
+- **Null distribution reported.** `extras["surrogate"]`: null
+  distribution, p-value `(1 + exceed) / (B + 1)` (also
+  `MetricsReport.surrogate_p_value`), percentile interval, seed, effective
+  alarm count and time in warning. `n_surrogate=0` or no seizures give NaN
+  chance / IoC / p-value (was chance 0). `TiWSignificance` gains
+  `null_sensitivity` and `rng_seed`.
+- **Time-axis validation.** NaN/inf, duplicate and out-of-observation
+  alarm/seizure timestamps raise; stream `times` must be strictly
+  increasing. `evaluate_stream` splits the stream at gaps > 1.5 x cadence:
+  alarms never merge across a gap and gaps are unobserved time. Its
+  default `total_recording_time` is now `times[-1] + cadence` (was
+  `times.max() - times.min()`). README now states the inclusive
+  `[t_a + SPH, t_a + SPH + SOP]` window the code uses.
+- **Detection.** Input validation (binary labels, finite scores,
+  non-empty); Brier computed for a single class, None for scores outside
+  [0, 1]; new `average_precision` and `pr_auc_trapezoidal` (`pr_auc` is a
+  deprecated alias of `average_precision`); `fp_unit = "sample"` — detection
+  FP/hr counts false-positive samples.
+- **Tests.** Regression tests with written expected values for every
+  review item; property-based tests (hypothesis, added to the `test` and
+  `dev` extras) against brute-force oracles for matching, time in warning,
+  bridge bounds, interval algebra, policy application and p-values.
+  Duplicate test names that shadowed each other are now distinct
+  (`test_policy.py`).
+
 ### Added
 
 - **Sampled-event regime** — `sampled_events.evaluate_sampled_events(scores,

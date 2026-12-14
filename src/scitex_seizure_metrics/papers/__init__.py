@@ -19,8 +19,13 @@ Available shims:
 from __future__ import annotations
 
 from . import (
-    andrade2024, cook2013, karoly2017, kuhlmann2018, maturana2020,
-    proix2021, stirling2021,
+    andrade2024,
+    cook2013,
+    karoly2017,
+    kuhlmann2018,
+    maturana2020,
+    proix2021,
+    stirling2021,
 )
 
 __all__ = [

@@ -1,5 +1,6 @@
 """Smoke test for papers.karoly2017.metrics()."""
 import numpy as np
+
 from scitex_seizure_metrics.papers import karoly2017
 
 

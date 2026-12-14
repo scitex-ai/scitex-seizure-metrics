@@ -29,7 +29,9 @@ class MetricsReport:
 
     # Detection-style (continuous prediction → ranking metrics)
     roc_auc: float | None = None
-    pr_auc: float | None = None
+    average_precision: float | None = None  # step-wise AP
+    pr_auc_trapezoidal: float | None = None  # trapezoidal PR area
+    pr_auc: float | None = None  # deprecated alias of average_precision
     brier: float | None = None
     balanced_accuracy: float | None = None
     mcc: float | None = None
@@ -50,6 +52,9 @@ class MetricsReport:
     time_in_warning_frac: float | None = None
     ioc: float | None = None  # Improvement over Chance (vs surrogate)
     surrogate_sensitivity: float | None = None
+    # One-sided (1 + #{null >= observed}) / (B + 1); the null distribution,
+    # interval and seed are in extras["surrogate"].
+    surrogate_p_value: float | None = None
 
     # Forecasting-regime classification metrics; every ratio has one unit
     # (see _classification.py). specificity / npv are on interictal

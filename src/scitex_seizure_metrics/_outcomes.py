@@ -32,8 +32,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import _intervals
 from ._classification import one_to_one_matches
+from ._timeaxis import intervals as _intervals
 
 
 @dataclass(frozen=True)

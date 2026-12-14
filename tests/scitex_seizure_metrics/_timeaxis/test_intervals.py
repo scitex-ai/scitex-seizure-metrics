@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from scitex_seizure_metrics import _intervals as iv
+from scitex_seizure_metrics._timeaxis import intervals as iv
 
 
 def test_normalize_merges_overlaps():

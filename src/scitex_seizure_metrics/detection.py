@@ -1,9 +1,21 @@
 """Detection regime — per-window classification metrics.
 
 This is what most of the literature calls "sample-based" evaluation
-(Andrade 2024). Built on sklearn for the threshold-free metrics
-(AUROC, AUPRC, Brier) and on timescoring.SampleScoring for the
-threshold-dependent confusion-matrix metrics.
+(Andrade 2024). Built on sklearn for the threshold-free metrics and on
+timescoring.SampleScoring for the threshold-dependent confusion-matrix
+metrics.
+
+Naming:
+
+- ``average_precision`` — step-wise AP (sklearn
+  ``average_precision_score``). ``pr_auc`` is a deprecated alias of it.
+- ``pr_auc_trapezoidal`` — trapezoidal area under the PR curve; it is
+  optimistic relative to AP and the two must not be compared.
+- ``brier`` — mean squared error of probabilities; computed for a single
+  class too, undefined (None) when scores leave ``[0, 1]``.
+- ``fp_per_hour`` / ``fp_per_day`` — false-positive *samples* per hour /
+  day (``fp_unit == "sample"``), not false alarms; for alarm events use
+  ``forecasting``.
 
 Use this when:
 
@@ -15,10 +27,11 @@ from __future__ import annotations
 
 import numpy as np
 from sklearn.metrics import (
+    auc,
     average_precision_score,
     balanced_accuracy_score,
-    brier_score_loss,
     matthews_corrcoef,
+    precision_recall_curve,
     roc_auc_score,
 )
 from timescoring.annotations import Annotation
@@ -50,22 +63,44 @@ def evaluate(
     Returns:
         MetricsReport with the detection-regime fields populated.
     """
-    y_true = np.asarray(y_true).astype(int)
+    y_raw = np.asarray(y_true)
     y_proba = np.asarray(y_proba).astype(float)
-    if y_true.shape != y_proba.shape or y_true.ndim != 1:
+    if y_raw.shape != y_proba.shape or y_raw.ndim != 1:
         raise ValueError(
             f"y_true and y_proba must be matching 1-D arrays; got "
-            f"{y_true.shape} vs {y_proba.shape}"
+            f"{y_raw.shape} vs {y_proba.shape}"
         )
+    if y_raw.size == 0:
+        raise ValueError("y_true is empty")
+    if not np.all(np.isin(y_raw, [0, 1])):
+        raise ValueError("y_true must be binary 0/1")
+    if not np.all(np.isfinite(y_proba)):
+        raise ValueError("y_proba must be finite (no NaN/inf)")
+    if not np.isfinite(threshold):
+        raise ValueError("threshold must be finite")
+    y_true = y_raw.astype(int)
 
-    rep = MetricsReport(name=name, regime="detection")
+    rep = MetricsReport(name=name, regime="detection", fp_unit="sample")
+    notes: dict[str, str] = {}
 
     # Threshold-free
     has_both = y_true.min() == 0 and y_true.max() == 1
     if has_both:
         rep.roc_auc = float(roc_auc_score(y_true, y_proba))
-        rep.pr_auc = float(average_precision_score(y_true, y_proba))
-        rep.brier = float(brier_score_loss(y_true, y_proba))
+        ap = float(average_precision_score(y_true, y_proba))
+        rep.average_precision = ap
+        rep.pr_auc = ap  # deprecated alias of average_precision
+        prec, rec, _ = precision_recall_curve(y_true, y_proba)
+        rep.pr_auc_trapezoidal = float(auc(rec, prec))
+    else:
+        notes["roc_auc"] = "undefined: y_true has a single class"
+    # Brier is defined for one class too, but only for probabilities.
+    if y_proba.min() >= 0 and y_proba.max() <= 1:
+        rep.brier = float(np.mean((y_proba - y_true) ** 2))
+    else:
+        notes["brier"] = (
+            "undefined: y_proba is not in [0, 1] (scores, not probabilities)"
+        )
 
     # Threshold-dependent
     y_pred = (y_proba >= threshold).astype(int)
@@ -85,5 +120,10 @@ def evaluate(
     rep.n_ref_events = int(ss.refTrue)
     rep.n_tp = int(ss.tp)
     rep.n_fp = int(ss.fp)
+    notes["fp_per_hour"] = (
+        "sample-based: false-positive samples per hour (fp_unit='sample'), "
+        "not false alarms per hour"
+    )
+    rep.extras["notes"] = notes
 
     return rep

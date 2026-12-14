@@ -9,9 +9,11 @@ import numpy as np
 import pytest
 
 from scitex_seizure_metrics._alarm import (
-    alarm_match, interictal_seconds, proba_stream_to_alarms, union_length,
+    alarm_match,
+    interictal_seconds,
+    proba_stream_to_alarms,
+    union_length,
 )
-
 
 # ---------- proba_stream_to_alarms ---------------------------------------
 

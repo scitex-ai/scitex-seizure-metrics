@@ -81,7 +81,7 @@ the README, the docstrings, and the cited papers.
 | Term | Meaning |
 | --- | --- |
 | **Alarm** | A single binary "warning is on" event derived from a thresholded probability stream + the `AlarmPolicy`. |
-| **FP/hr** (false-positive rate per hour) | Number of alarms not followed by a seizure within (SPH, SPH + SOP], normalised by the chosen denominator (`fp_denominator='total'` or `'interictal'`). |
+| **FP/hr** (false-positive rate per hour) | Number of false alarms — alarms at `t_a` with no seizure in `[t_a + SPH, t_a + SPH + SOP]` (both ends inclusive) — that start in the denominator time, normalised by the chosen denominator (`fp_denominator='total'` or `'interictal'`). |
 | **IoC** | Improvement over Chance. The signed gap between the model's alarm-based sensitivity and the same statistic recomputed under a chance-baseline alarm generator (`scitex_seizure_metrics.surrogates`, default Poisson). Significance is read from a surrogate distribution. |
 | **Time-in-warning** (TIW, "proportion time in warning") | Fraction of recording time spent inside an active warning window (between alarm onset and refractory end). The natural denominator that pairs with sensitivity in the Proix 2021 operating curve. |
 | **Sensitivity vs proportion-time-in-warning** | Operating curve introduced by Proix 2021. Plotted instead of sensitivity vs FP/hr when alarm refractory periods make per-hour counts misleading. Same x-axis units as Cook 2013's "time-in-warning" reporting. |
@@ -201,6 +201,27 @@ Undefined ratios are `NaN` (fail-loud), never a silent `0`. Observed lead
 time is distinct from the SPH *constraint* — SPH is the minimum required,
 lead time is what the system actually delivered
 (`SPH ≤ lead ≤ SPH + SOP`).
+
+### Chance baseline (IoC) and time axis
+
+Surrogate alarms obey the same `AlarmPolicy` as a real stream: they are
+drawn on observed time only, moved to the cadence grid, and thinned by
+the refractory period, then scored by the same matching code.
+`persistence` and `from_history` are causal, history-based forecasters
+(`surrogate_history=`, default: the evaluated seizures) and raise without
+a history; `circadian`/`multidien` warn when asked for more alarms than
+cycles. `extras["surrogate"]` holds the null distribution, the p-value
+`(1 + #{null >= observed}) / (B + 1)`, a percentile interval, the seed and
+the effective surrogate alarm count and time in warning. With
+`n_surrogate=0` or no seizures, `surrogate_sensitivity`, `ioc` and the
+p-value are `NaN`, never 0.
+
+`evaluate_stream` requires finite, strictly increasing `times`; a step
+larger than 1.5 × cadence is a data gap — alarms never merge across it and
+it is excluded from observed time. Alarm and seizure timestamps must be
+finite, unique and inside observed time, otherwise a `ValueError` is
+raised. The validity window `[t_a + SPH, t_a + SPH + SOP]` includes both
+ends.
 
 ## Demo
 
