@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Metric-semantics fixes from an independent review. Several reported
+numbers change; see "Changed (breaking)".
+
+### Added
+
+- **Sampled-event regime** — `sampled_events.evaluate_sampled_events(scores,
+  labels, *, threshold, seizure_ids=None, patient_ids=None, name="")` for
+  event-sampled data (seizure samples plus sampled controls). Reports pooled
+  and per-patient AUC, seizure-level sensitivity at a threshold, event
+  sensitivity and control specificity. FP/hr and time in warning are never
+  computed from sampled events: they are NaN, with the reason in
+  `not_computable`.
+- `forecasting.evaluate(..., observed_intervals=...)`: the observed time
+  axis. Time in warning, FP denominator and interictal opportunities are
+  restricted to it.
+- `SampleToAlarmBounds.alarm_sensitivity_independent`,
+  `alarm_to_sample(...)["sample_sensitivity_independent"]`,
+  `bridge.windows_per_sop`.
+- `MetricsReport.useful_alarm_fraction` and `MetricsReport.fp_unit`
+  (`"alarm"` for forecasting).
+- Forecasting `extras`: `n_censored_alarms`, `n_false_alarms_peri_ictal`,
+  `n_useful_alarms`, `n_alarms_decided`, `n_matched_one_to_one`,
+  `n_fp_opportunities`, `observed_seconds`, `observed_intervals`,
+  `time_in_warning_seconds`, `time_in_warning_censored_seconds`,
+  `fp_denominator_seconds`.
+
+### Changed (breaking)
+
+- **Bridge bounds no longer assume independence.**
+  `alarm_sensitivity_upper` is now `min(1, K*s)` (Boole), valid under any
+  window dependence; the old `1 - (1 - s)^K` was the independence value and
+  could be exceeded (K=2, hits [1,0],[0,1]: s=0.5, alarm sensitivity 1.0 >
+  0.75). It is kept as `alarm_sensitivity_independent`. The inverse lower
+  bound `sample_sensitivity_lower` is now `A/K`. AUROC cannot be converted;
+  the docs say so.
+- **Time in warning is clipped to observed time** (forecasting and
+  `sensitivity_tiw`). T=100 s, alarm at 99 s, SOP 20 s: 0.01, not 0.20.
+  An alarm whose window runs into unobserved time without catching a
+  seizure is censored: reported, not counted as a false alarm.
+- **Single-unit classification scores.** `ppv` is now an alias of
+  `useful_alarm_fraction` = useful alarms / decided alarms (one alarm
+  catching two seizures plus one false alarm: 1/2, was 2/3).
+  `forecasting_f1` uses a one-to-one alarm-seizure matching:
+  `2M / (alarms + seizures)`.
+- **FP/hr numerator** counts only false alarms starting in the denominator
+  time; false alarms in excluded peri-ictal time are reported separately.
+  A zero denominator gives NaN instead of dividing by an epsilon.
+- **TN** counts SOP-long interictal opportunities (cut per contiguous
+  segment) holding no counted false alarm; several false alarms in one
+  opportunity count once (was `floor(interictal / SOP) - FP`).
+  `specificity = TN / n_opportunities`.
+- `_classification.alarm_classification` (private) takes keyword counts.
+
 ## [0.2.1] - 2026-10-02
 
 - Keep matplotlib optional when callers supply axes and provide actionable errors when plots need it.

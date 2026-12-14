@@ -1,5 +1,12 @@
 # Sample-to-Alarm Bridge: Mathematical Derivation
 
+> **Update (0.3.0).** The per-seizure alarm-sensitivity bounds are now
+> `s <= A <= min(1, K*s)`, valid under any dependence between windows.
+> `1 - (1 - s)^K` below is the value under *independent* windows; it is
+> not an upper bound and is reported as `alarm_sensitivity_independent`.
+> The inverse lower bound is `A / K`. AUROC alone cannot be converted.
+> The module docstring of `bridge.py` is authoritative.
+
 This document derives the analytic bounds implemented in
 `scitex_seizure_metrics.bridge.sample_to_alarm` and its inverse
 `bridge.alarm_to_sample`. The bounds let a per-window classification

@@ -21,10 +21,24 @@ from typing import Iterable
 
 import numpy as np
 
-from . import _alarm, _classification
+from . import _alarm, _classification, _intervals, _outcomes
 from . import surrogates as _surrogates
 from .policy import AlarmPolicy
 from .report import MetricsReport
+
+N_SURROGATE_DEFAULT = 1_000
+
+
+def _observed_axis(observed_intervals, total_recording_time: float) -> np.ndarray:
+    """Canonical observed-interval set inside ``[0, total_recording_time]``."""
+    if observed_intervals is None:
+        return np.array([[0.0, float(total_recording_time)]])
+    obs = _intervals.normalize(observed_intervals)
+    if obs.size == 0:
+        raise ValueError("observed_intervals must contain observed time")
+    if obs[0, 0] < 0 or obs[-1, 1] > total_recording_time:
+        raise ValueError("observed_intervals must lie inside [0, total_recording_time]")
+    return obs
 
 
 def evaluate(
@@ -33,7 +47,8 @@ def evaluate(
     policy: AlarmPolicy,
     *,
     total_recording_time: float,
-    n_surrogate: int = 1000,
+    observed_intervals=None,
+    n_surrogate: int = N_SURROGATE_DEFAULT,
     surrogate: str = "poisson",
     rng_seed: int = 0,
     name: str = "",
@@ -46,6 +61,12 @@ def evaluate(
                        seizure onsets.
         policy: AlarmPolicy describing SPH/SOP/cadence/refractory/etc.
         total_recording_time: total recording duration (seconds).
+        observed_intervals: ``(n, 2)`` ``[start, end]`` intervals in which
+            the recording was observed (default ``[[0, total]]``). Time in
+            warning, the FP denominator and the interictal opportunities
+            are all restricted to it; an alarm whose validity window leaves
+            it without catching a seizure is *censored* (reported, not
+            counted as a false alarm). See ``_outcomes`` for the rules.
         n_surrogate: number of random surrogates to estimate the chance
                      baseline for IoC.
         surrogate: name of registered surrogate ("poisson", "periodic",
@@ -58,37 +79,23 @@ def evaluate(
     """
     alarms = np.sort(np.asarray(alarm_times, dtype=float).ravel())
     seizures = np.sort(np.asarray(seizure_times, dtype=float).ravel())
-    if total_recording_time <= 0:
-        raise ValueError("total_recording_time must be > 0")
+    if not np.isfinite(total_recording_time) or total_recording_time <= 0:
+        raise ValueError("total_recording_time must be finite and > 0")
+    observed = _observed_axis(observed_intervals, total_recording_time)
 
-    sc, au = _alarm.alarm_match(
-        alarms, seizures, policy.sph_seconds, policy.sop_seconds
+    out = _outcomes.alarm_outcomes(
+        alarms,
+        seizures,
+        sph=policy.sph_seconds,
+        sop=policy.sop_seconds,
+        observed=observed,
+        fp_denominator=policy.fp_denominator,
     )
-    tp = int(sc.sum())
-    fp = int((~au).sum())
-
-    # Time-in-warning: union of [a + SPH, a + SPH + SOP] across alarms.
-    if alarms.size > 0:
-        tiw_seconds = _alarm.union_length(
-            np.column_stack(
-                [
-                    alarms + policy.sph_seconds,
-                    alarms + policy.sph_seconds + policy.sop_seconds,
-                ]
-            )
-        )
-    else:
-        tiw_seconds = 0.0
-    tiw_frac = float(tiw_seconds / total_recording_time)
-
-    # FP/hr denominator
-    if policy.fp_denominator == "interictal":
-        denom_seconds = _alarm.interictal_seconds(
-            total_recording_time, seizures, policy.sop_seconds, policy.sph_seconds
-        )
-    else:
-        denom_seconds = total_recording_time
-    fp_per_hour = fp / max(1e-9, denom_seconds / 3600.0)
+    tp = int(out.seizure_caught.sum())
+    fp = int(out.alarm_fp_counted.sum())
+    tiw_frac = out.tiw_frac
+    denom_seconds = out.fp_denominator_seconds
+    fp_per_hour = out.fp_per_hour
 
     sens = float(tp / seizures.size) if seizures.size > 0 else float("nan")
 
@@ -108,20 +115,17 @@ def evaluate(
         surrogate_sens.append(sc_s.sum() / max(1, seizures.size))
     surro_mean = float(np.mean(surrogate_sens)) if surrogate_sens else 0.0
 
-    # Forecasting-regime classification metrics. TN is defined on
-    # interictal SOP-length "prediction opportunities" — see
-    # _classification for the full convention. The interictal denominator
-    # (Mormann-tradition, seizure ± SOP windows removed) is reused here so
-    # specificity/NPV share the FP/hr time basis.
-    clf_interictal = _alarm.interictal_seconds(
-        total_recording_time, seizures, policy.sop_seconds, policy.sph_seconds
-    )
+    # Single-unit classification scores; see _classification for units.
+    decided = ~out.alarm_censored
     clf = _classification.alarm_classification(
-        n_tp=tp,
-        n_fp=fp,
         n_seizures=int(seizures.size),
-        interictal_seconds=clf_interictal,
-        sop_seconds=policy.sop_seconds,
+        n_caught=tp,
+        n_alarms=int(decided.sum()),
+        n_useful_alarms=int(out.alarm_useful.sum()),
+        n_matched=out.n_matched,
+        n_false_alarms=fp,
+        n_opportunities=out.n_opportunities,
+        n_fp_opportunities=out.n_fp_opportunities,
     )
 
     # Observed lead times (distinct from the SPH constraint).
@@ -145,6 +149,7 @@ def evaluate(
         ioc=sens - surro_mean,
         surrogate_sensitivity=surro_mean,
         specificity=clf.specificity,
+        useful_alarm_fraction=clf.useful_alarm_fraction,
         ppv=clf.ppv,
         npv=clf.npv,
         forecasting_f1=clf.f1,
@@ -152,10 +157,24 @@ def evaluate(
         n_opportunities=clf.n_opportunities,
         lead_time_mean=lead_summary["lead_time_mean"],
         lead_time_median=lead_summary["lead_time_median"],
+        fp_unit="alarm",
         extras={
             "policy": policy.describe(),
             "interictal_seconds": denom_seconds,
+            "fp_denominator_seconds": denom_seconds,
+            "observed_seconds": out.observed_seconds,
+            "observed_intervals": observed.tolist(),
+            "time_in_warning_seconds": out.tiw_seconds,
+            "time_in_warning_censored_seconds": out.tiw_censored_seconds,
             "n_alarms": int(alarms.size),
+            "n_alarms_decided": clf.n_alarms,
+            "n_useful_alarms": clf.n_useful_alarms,
+            "n_censored_alarms": int(out.alarm_censored.sum()),
+            "n_false_alarms_peri_ictal": int(
+                (out.alarm_false & ~out.alarm_fp_counted).sum()
+            ),
+            "n_matched_one_to_one": clf.n_matched,
+            "n_fp_opportunities": clf.n_fp_opportunities,
             "n_fn": clf.fn,
             "lead_times_seconds": lead_times.tolist(),
             "lead_time_min": lead_summary["lead_time_min"],
@@ -173,7 +192,7 @@ def evaluate_stream(
     policy: AlarmPolicy,
     *,
     total_recording_time: float | None = None,
-    n_surrogate: int = 1000,
+    n_surrogate: int = N_SURROGATE_DEFAULT,
     surrogate: str = "poisson",
     rng_seed: int = 0,
     name: str = "",
@@ -293,7 +312,7 @@ def sweep_policies(
     return pd.DataFrame(rows)
 
 
-def bootstrap_ci(values, n_boot: int = 1000, ci: float = 0.95, rng_seed: int = 0):
+def bootstrap_ci(values, n_boot: int = 1_000, ci: float = 0.95, rng_seed: int = 0):
     """Percentile bootstrap CI of the mean for a 1-D array."""
     rng = np.random.default_rng(rng_seed)
     values = np.asarray(values, dtype=float)

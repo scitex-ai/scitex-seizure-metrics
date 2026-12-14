@@ -86,7 +86,7 @@ the README, the docstrings, and the cited papers.
 | **Time-in-warning** (TIW, "proportion time in warning") | Fraction of recording time spent inside an active warning window (between alarm onset and refractory end). The natural denominator that pairs with sensitivity in the Proix 2021 operating curve. |
 | **Sensitivity vs proportion-time-in-warning** | Operating curve introduced by Proix 2021. Plotted instead of sensitivity vs FP/hr when alarm refractory periods make per-hour counts misleading. Same x-axis units as Cook 2013's "time-in-warning" reporting. |
 | **Beats chance (alarm)** | Boolean — is the model's IoC above the surrogate distribution at the configured significance level? Andrade 2024's headline: 50/56 patients beat chance under sample-based eval but only 6/46 under alarm-based. |
-| **Specificity / PPV / NPV / F1 (alarm regime)** | Standard confusion-matrix scores on the alarm-vs-prediction-opportunity basis. **TP** = caught seizures, **FN** = uncaught seizures, **FP** = alarms catching nothing; **TN** = interictal SOP-length "prediction opportunities" with no false alarm (`n_opportunities = floor(interictal_seconds / SOP)`, `TN = max(0, n_opportunities − FP)`, Snyder/Schelter/Mormann tradition). So `specificity = TN/(TN+FP)`, `ppv` (alarm precision) `= TP/(TP+FP)`, `npv = TN/(TN+FN)`, `forecasting_f1 = 2·TP/(2·TP+FP+FN)`. `specificity`/`npv` scale with the SOP-opportunity TN convention (`n_tn` / `n_opportunities` are reported alongside so the denominator is visible); `ppv`/`forecasting_f1` do not depend on TN. Undefined ratios are NaN, never a silent 0. |
+| **Specificity / useful-alarm fraction / NPV / F1 (alarm regime)** | Single-unit scores. `sensitivity` = caught seizures / seizures; `useful_alarm_fraction` (alias `ppv`) = alarms whose window holds a seizure / decided alarms; `forecasting_f1` = `2M / (alarms + seizures)` on a one-to-one alarm–seizure matching with `M` pairs; `specificity` = `TN / n_opportunities` and `npv` = `TN / (TN + FN)`, where interictal time is cut into SOP-long opportunities per contiguous segment and an opportunity is TN iff no counted false alarm starts in it. Undefined ratios are NaN, never a silent 0. |
 | **Observed lead time** | Per caught seizure, onset minus the *earliest* catching alarm (after SPH). Distinct from the SPH *constraint*: SPH is the minimum required gap, lead time is what the system actually delivered (always SPH ≤ lead ≤ SPH + SOP). `lead_time_mean` / `lead_time_median` summarise the distribution; the per-seizure array is in `extras["lead_times_seconds"]`. |
 
 </details>
@@ -121,17 +121,57 @@ print(rep.sensitivity, rep.fp_per_hour, rep.ioc, rep.time_in_warning_frac)
 
 See `examples/01_detection_quick_start.ipynb`, `examples/02_forecasting_quick_start.ipynb`, and the other notebooks under `examples/` for end-to-end workflows.
 
-### Forecasting classification metrics + lead time (v0.2.0)
+### Sampled events (not a continuous stream)
 
-The alarm regime reports the full confusion matrix and the warning time
-it actually delivered. **TP** = caught seizures, **FN** = uncaught,
-**FP** = alarms catching nothing; **TN** = interictal SOP-length
-"prediction opportunities" with no false alarm
-(`n_opportunities = floor(interictal_seconds / SOP)`,
-`TN = max(0, n_opportunities − FP)` — the Snyder/Schelter/Mormann
-tradition; see [`docs/math/alarm_confusion_matrix.md`](docs/math/alarm_confusion_matrix.md)
-and [ADR-0001](docs/adr/0001-true-negative-for-alarm-based-seizure-warning.md)
-for why "what is a true negative" is a documented convention).
+When the data are *sampled events* — e.g. pre-ictal samples per seizure
+plus sampled interictal controls — use the separate sampled-event API.
+It reports AUC (pooled and per patient) and seizure-level sensitivity at
+a threshold (a seizure is detected iff any of its positive samples scores
+`>= threshold`). FP/hr and time in warning need continuous time, so they
+are **never** computed from sampled events: they come back `NaN`, with the
+reason in `not_computable`.
+
+```python
+from scitex_seizure_metrics.sampled_events import evaluate_sampled_events
+
+rep = evaluate_sampled_events(
+    scores=[0.9, 0.2, 0.7, 0.1, 0.4, 0.3],
+    labels=[1, 1, 1, 0, 0, 0],             # 1 = pre-ictal event, 0 = control
+    threshold=0.5,
+    seizure_ids=["s1", "s1", "s2", "-", "-", "-"],  # groups positive samples
+    patient_ids=["P1"] * 6,
+)
+print(round(rep.auc, 3), rep.seizure_sensitivity, rep.auc_per_patient)
+# 0.778 1.0 {'P1': 0.7777777777777778}
+print(rep.fp_per_hour, rep.time_in_warning_frac)   # nan nan
+print(rep.not_computable["fp_per_hour"])
+# not computable from sampled events: needs a continuous prediction stream ...
+```
+
+### Forecasting classification metrics + lead time
+
+The alarm regime reports single-unit classifier scores and the warning
+time it actually delivered (see
+[`docs/math/alarm_confusion_matrix.md`](docs/math/alarm_confusion_matrix.md)
+and [ADR-0001](docs/adr/0001-true-negative-for-alarm-based-seizure-warning.md)).
+Every ratio has one unit:
+
+- `sensitivity` = caught seizures / seizures (seizure unit);
+- `useful_alarm_fraction` (`ppv` is an alias) = alarms whose window holds a
+  seizure / decided alarms (alarm unit);
+- `forecasting_f1` = `2M / (alarms + seizures)` on a **one-to-one**
+  alarm–seizure matching with `M` pairs;
+- `specificity` = `TN / n_opportunities`, `npv` = `TN / (TN + FN)`, where
+  interictal time is cut into SOP-long opportunities inside each
+  contiguous interictal segment and an opportunity is a TN iff no counted
+  false alarm starts in it.
+
+FP/hr counts only false alarms that start in the denominator time
+(peri-ictal false alarms are reported in `extras`, not counted); a zero
+denominator gives `NaN`. Time in warning is clipped to the observed time
+(`observed_intervals`, default `[0, total]`); an alarm whose window runs
+into unobserved time without catching a seizure is **censored** —
+reported in `extras["n_censored_alarms"]`, not counted as false.
 
 ```python
 import numpy as np
@@ -148,16 +188,15 @@ rep = forecasting.evaluate(alarms, seizures, policy,
                            total_recording_time=24 * 3600, n_surrogate=50)
 
 print(rep.n_tp, rep.n_fp, rep.extras["n_fn"], rep.n_tn, rep.n_opportunities)
-# 2 1 1 135 136
+# 2 1 1 134 135
 print(round(rep.sensitivity, 3), round(rep.specificity, 3),
-      round(rep.ppv, 3), round(rep.npv, 3), round(rep.forecasting_f1, 3))
+      round(rep.useful_alarm_fraction, 3), round(rep.npv, 3),
+      round(rep.forecasting_f1, 3))
 # 0.667 0.993 0.667 0.993 0.667
 print(rep.lead_time_mean, rep.extras["lead_times_seconds"])
 # 450.0 [600.0, 300.0]   (delivered ≥ the 300 s SPH the policy required)
 ```
 
-`specificity` / `npv` scale with the SOP-opportunity TN convention (read
-them with `n_tn` / `n_opportunities`); `ppv` / `forecasting_f1` do not.
 Undefined ratios are `NaN` (fail-loud), never a silent `0`. Observed lead
 time is distinct from the SPH *constraint* — SPH is the minimum required,
 lead time is what the system actually delivered
@@ -377,7 +416,7 @@ plots.metric_correlation_heatmap(per_patient_df)  # redundancy diagnostic
 
 ## Empirical validation of the sample↔alarm bridge
 
-The analytic [`bridge`](docs/math/sample_to_alarm.md) is validated by Monte Carlo. For each setting we synthesise a long per-window stream with a **known** per-window sensitivity `s` and specificity `1 − α` plus seizures, run the `AlarmPolicy`, and measure the **empirical** alarm-sensitivity and FP/hr. We check (i) the empirical values land inside the analytic `sample_to_alarm` `[lower, upper]` bands, and (ii) the reverse `alarm_to_sample` recovers the true per-window `s` and specificity. Each seizure's SOP holds `K = ceil(SOP / cadence)` windows by construction, so the per-seizure detection bound is `1 − (1 − s)^K` independent of prevalence — the soundness fix that replaced an earlier prevalence-shrunk `K_eff` which collapsed the upper bound to `s` at realistic low prevalence (empirical ≈ 1.0 vs that bound 0.5 → violated).
+The analytic [`bridge`](docs/math/sample_to_alarm.md) is validated by Monte Carlo. For each setting we synthesise a long per-window stream with a **known** per-window sensitivity `s` and specificity `1 − α` plus seizures, run the `AlarmPolicy`, and measure the **empirical** alarm-sensitivity and FP/hr. We check (i) the empirical values land inside the analytic `sample_to_alarm` `[lower, upper]` bands, and (ii) the reverse `alarm_to_sample` recovers the true per-window `s` and specificity. Each seizure's SOP holds `K = ceil(SOP / cadence)` windows by construction, so the per-seizure detection probability `A` satisfies `s ≤ A ≤ min(1, K·s)` under any dependence between windows; `1 − (1 − s)^K` is only the value under independent windows (reported as `alarm_sensitivity_independent`, not a bound). AUROC alone cannot be converted.
 
 ![Empirical validation of the sample↔alarm bridge](docs/bridge_validation.png)
 
