@@ -35,7 +35,7 @@ def proba_stream_to_alarms(
     Returns:
         Sorted np.ndarray of alarm times.
     """
-    from ._validate import finite_1d, stream_times
+    from ._timeaxis.validate import finite_1d, stream_times
 
     proba = finite_1d("proba", proba)
     times = stream_times(times)

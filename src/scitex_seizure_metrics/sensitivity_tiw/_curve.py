@@ -34,7 +34,8 @@ from typing import Iterable
 
 import numpy as np
 
-from .. import _alarm, _intervals
+from .. import _alarm
+from .._timeaxis import intervals as _intervals
 from ..policy import AlarmPolicy
 from ._inputs import resolve_inputs
 

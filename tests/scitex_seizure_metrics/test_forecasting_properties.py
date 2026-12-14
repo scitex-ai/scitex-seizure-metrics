@@ -10,9 +10,9 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from scitex_seizure_metrics import AlarmPolicy, forecasting
-from scitex_seizure_metrics import _intervals as iv
 from scitex_seizure_metrics._classification import one_to_one_matches
 from scitex_seizure_metrics._surrogate_null import apply_policy
+from scitex_seizure_metrics._timeaxis import intervals as iv
 from scitex_seizure_metrics.bridge import alarm_to_sample, sample_to_alarm
 
 SETTINGS = settings(max_examples=60, deadline=None)

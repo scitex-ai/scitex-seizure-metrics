@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from . import _intervals
+from . import intervals as _intervals
 
 
 def finite_1d(name: str, values) -> np.ndarray:

@@ -25,11 +25,11 @@ import numpy as np
 from . import (
     _alarm,
     _classification,
-    _intervals,
     _outcomes,
     _surrogate_null,
-    _validate,
 )
+from ._timeaxis import intervals as _intervals
+from ._timeaxis import validate as _validate
 from .policy import AlarmPolicy
 from .report import MetricsReport
 

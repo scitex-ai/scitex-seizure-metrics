@@ -24,8 +24,9 @@ import warnings
 
 import numpy as np
 
-from . import _intervals, _outcomes
+from . import _outcomes
 from . import surrogates as _surrogates
+from ._timeaxis import intervals as _intervals
 from .policy import AlarmPolicy
 
 
