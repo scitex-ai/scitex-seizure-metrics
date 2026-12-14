@@ -29,7 +29,9 @@ class MetricsReport:
 
     # Detection-style (continuous prediction → ranking metrics)
     roc_auc: float | None = None
-    pr_auc: float | None = None
+    average_precision: float | None = None  # step-wise AP
+    pr_auc_trapezoidal: float | None = None  # trapezoidal PR area
+    pr_auc: float | None = None  # deprecated alias of average_precision
     brier: float | None = None
     balanced_accuracy: float | None = None
     mcc: float | None = None
@@ -50,15 +52,19 @@ class MetricsReport:
     time_in_warning_frac: float | None = None
     ioc: float | None = None  # Improvement over Chance (vs surrogate)
     surrogate_sensitivity: float | None = None
+    # One-sided (1 + #{null >= observed}) / (B + 1); the null distribution,
+    # interval and seed are in extras["surrogate"].
+    surrogate_p_value: float | None = None
 
-    # Forecasting-regime classification metrics (alarm/opportunity basis;
-    # see _classification.py for the TP/FP/FN/TN convention). specificity
-    # and npv depend on the SOP-length-opportunity TN convention; ppv and
-    # forecasting_f1 do not. n_tn / n_opportunities are carried so the TN
-    # denominator is always visible.
+    # Forecasting-regime classification metrics; every ratio has one unit
+    # (see _classification.py). specificity / npv are on interictal
+    # SOP-long opportunities; n_tn / n_opportunities carry the denominator.
     specificity: float | None = None
-    ppv: float | None = None  # alarm precision = TP / (TP + FP)
+    # useful alarms / decided alarms (alarm unit). ppv is an alias of it.
+    useful_alarm_fraction: float | None = None
+    ppv: float | None = None
     npv: float | None = None
+    # F1 on a one-to-one alarm/seizure matching: 2M / (alarms + seizures).
     forecasting_f1: float | None = None
     n_tn: int | None = None
     n_opportunities: int | None = None
@@ -68,6 +74,11 @@ class MetricsReport:
     # alarm. Per-seizure array lives in extras["lead_times_seconds"].
     lead_time_mean: float | None = None
     lead_time_median: float | None = None
+
+    # What one false positive is: "alarm" (forecasting: one alarm event)
+    # or "sample" (detection: one positive window/sample). fp_per_hour and
+    # fp_per_day are in this unit.
+    fp_unit: str | None = None
 
     # Free-form extras (per-class scores, calibration table, etc.)
     extras: dict[str, Any] = field(default_factory=dict)

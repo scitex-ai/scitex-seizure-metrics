@@ -81,15 +81,6 @@ def test_periodic_spacing_uniform_np_allclose_sp_sp_mean_atol_1e_06():
     assert np.allclose(sp, sp.mean(), atol=1e-6)
 
 
-def test_persistence_single_alarm():
-    # Arrange
-    rng = np.random.default_rng(0)
-    # Act
-    a = surrogates.persistence(1, 1000.0, rng)
-    # Assert
-    assert a.size == 1
-
-
 def test_register_custom_a_max_100_0():
     @surrogates.register("test_burst")
     # Arrange
@@ -141,29 +132,3 @@ def test_multidien_default_7day_np_allclose_sp_7_86400_0_atol_1_0():
     assert np.allclose(sp, 7 * 86400.0, atol=1.0)
 
 
-def test_from_history_periodic_extrapolation():
-    # Arrange
-    rng = np.random.default_rng(0)
-    history = np.array([3600.0, 7200.0, 10800.0])
-    # Act
-    a = surrogates.from_history(2, 100000.0, rng, seizure_history_seconds=history)
-    # Assert
-    assert abs(a[0] - 14400.0) < 1.0
-
-
-def test_from_history_falls_back_without_history_a_size_equals_n_5():
-    # Arrange
-    rng = np.random.default_rng(0)
-    a = surrogates.from_history(5, 1000.0, rng, seizure_history_seconds=None)
-    # Act
-    # Assert
-    assert a.size == 5
-
-
-def test_from_history_falls_back_without_history_a_0_all_and_a_1000_0_all():
-    # Arrange
-    rng = np.random.default_rng(0)
-    a = surrogates.from_history(5, 1000.0, rng, seizure_history_seconds=None)
-    # Act
-    # Assert
-    assert (a >= 0).all() and (a <= 1000.0).all()

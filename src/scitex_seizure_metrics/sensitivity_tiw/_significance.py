@@ -59,6 +59,8 @@ class TiWSignificance:
         ci_low / ci_high: Wilson interval on the true catch rate.
         method: "binomial" (exact) or "surrogate" (permutation).
         n_surrogate: number of surrogate draws (surrogate method only).
+        null_sensitivity: the surrogate sensitivities (surrogate method).
+        rng_seed: seed of the surrogate draws (surrogate method).
     """
 
     tiw: float
@@ -71,6 +73,8 @@ class TiWSignificance:
     ci_high: float
     method: str = "binomial"
     n_surrogate: int = 0
+    null_sensitivity: tuple[float, ...] = ()
+    rng_seed: int | None = None
 
 
 def _wilson_interval(k: int, n: int, ci: float) -> tuple[float, float]:
@@ -197,7 +201,9 @@ def surrogate_above_chance(
     # (the same warning-state view the curve uses).
     thr = float(threshold)
     above = scores >= thr
-    obs_tiw = tiw_fraction(times[above], policy=policy, total_T=total_T)
+    obs_tiw = tiw_fraction(
+        times[above], policy=policy, total_T=total_T, t_start=float(times.min())
+    )
     obs_sens = sensitivity_of(times[above], seizures, policy=policy)
     n_caught = int(round(obs_sens * seizures.size))
 
@@ -207,19 +213,18 @@ def surrogate_above_chance(
     # relative to the seizures.
     n = above.size
     rng = np.random.default_rng(rng_seed)
-    ge = 0
     if n > 1 and above.any() and not above.all():
         shifts = rng.integers(1, n, size=n_surrogate)
-        for sh in shifts:
-            rolled = np.roll(above, int(sh))
-            rand_sens = sensitivity_of(times[rolled], seizures, policy=policy)
-            if rand_sens >= obs_sens - 1e-12:
-                ge += 1
+        null = [
+            sensitivity_of(times[np.roll(above, int(sh))], seizures, policy=policy)
+            for sh in shifts
+        ]
     else:
         # Degenerate: a constant warning state cannot be shifted into a
         # different operating point, so every surrogate equals the
         # observation -> not significant.
-        ge = n_surrogate
+        null = [obs_sens] * n_surrogate
+    ge = sum(v >= obs_sens - 1e-12 for v in null)
     p_value = (1.0 + ge) / (1.0 + n_surrogate)
     lo, hi = _wilson_interval(n_caught, int(seizures.size), ci)
     return TiWSignificance(
@@ -233,4 +238,6 @@ def surrogate_above_chance(
         ci_high=hi,
         method="surrogate",
         n_surrogate=int(n_surrogate),
+        null_sensitivity=tuple(float(v) for v in null),
+        rng_seed=int(rng_seed),
     )

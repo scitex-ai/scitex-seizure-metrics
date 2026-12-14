@@ -35,6 +35,7 @@ from typing import Iterable
 import numpy as np
 
 from .. import _alarm
+from .._timeaxis import intervals as _intervals
 from ..policy import AlarmPolicy
 from ._inputs import resolve_inputs
 
@@ -118,21 +119,27 @@ def _warning_intervals(alarm_starts: np.ndarray, *, policy: AlarmPolicy) -> np.n
 
 
 def tiw_fraction(
-    alarm_starts: np.ndarray, *, policy: AlarmPolicy, total_T: float
+    alarm_starts: np.ndarray,
+    *,
+    policy: AlarmPolicy,
+    total_T: float,
+    t_start: float = 0.0,
 ) -> float:
-    """Time-weighted fraction of the recording the alarm is ON.
+    """Time-weighted fraction of the observed recording the alarm is ON.
 
     The warning state is the union of ``[a + SPH, a + SPH + SOP]`` over
-    every warning onset (every above-threshold window), so a stream that
-    is permanently above threshold is in warning ~100 % of the time and a
-    silent stream 0 %. The union de-duplicates overlapping windows, so
-    this is the field-standard "fraction of time in warning" (Karoly
-    2017), not a per-alarm block count.
+    every warning onset (every above-threshold window), intersected with
+    the observed span ``[t_start, t_start + total_T]``: warning time that
+    runs past the end of the recording is not observed and is not counted
+    (an alarm 1 s before the end with a 20 s SOP adds 1 s, not 20 s). The
+    union de-duplicates overlapping windows, so this is the field-standard
+    "fraction of time in warning" (Karoly 2017).
     """
     if alarm_starts.size == 0 or total_T <= 0:
         return 0.0
-    on_seconds = _alarm.union_length(_warning_intervals(alarm_starts, policy=policy))
-    return float(min(1.0, on_seconds / total_T))
+    observed = [[float(t_start), float(t_start) + float(total_T)]]
+    on = _intervals.intersect(_warning_intervals(alarm_starts, policy=policy), observed)
+    return float(_intervals.length(on) / total_T)
 
 
 def sensitivity_of(
@@ -312,7 +319,9 @@ def sensitivity_tiw_curve(
         # so they use the per-window onsets directly (independent of alarm
         # merging / refractory, which only matter for FP/alarm counts).
         onsets = times[scores >= float(t)]
-        tiw_vals[i] = tiw_fraction(onsets, policy=policy, total_T=total_T)
+        tiw_vals[i] = tiw_fraction(
+            onsets, policy=policy, total_T=total_T, t_start=float(times.min())
+        )
         sens_vals[i] = sensitivity_of(onsets, seizures, policy=policy)
 
     order = np.argsort(tiw_vals, kind="stable")

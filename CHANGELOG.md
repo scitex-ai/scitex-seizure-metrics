@@ -7,6 +7,102 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+Metric-semantics fixes from an independent review. Several reported
+numbers change; see "Changed (breaking)".
+
+### Surrogates, validation and tests
+
+- **Surrogates use the alarm policy.** Surrogate alarms are drawn on
+  observed time only, moved to the cadence grid of their segment and
+  thinned by the refractory period, then scored by the same code as the
+  observed alarms (`_surrogate_null`). The old draw used
+  `T - SOP - SPH` with no policy. `evaluate` warns when the observed
+  alarms violate the policy's refractory period.
+- **History-based surrogates use history.** `persistence` now raises an
+  alarm right after every history seizure (was one random alarm);
+  `from_history` is causal (running mean interval). Both raise without a
+  history instead of falling back to uniform alarms; `evaluate` passes
+  `surrogate_history` (default: the evaluated seizures). `circadian` /
+  `multidien` warn instead of padding with uniform alarms. Built-in
+  `poisson` takes `min_gap_seconds`. `from_history(...,
+  seizure_history_seconds=)` is a deprecated alias of `history=`.
+- **Null distribution reported.** `extras["surrogate"]`: null
+  distribution, p-value `(1 + exceed) / (B + 1)` (also
+  `MetricsReport.surrogate_p_value`), percentile interval, seed, effective
+  alarm count and time in warning. `n_surrogate=0` or no seizures give NaN
+  chance / IoC / p-value (was chance 0). `TiWSignificance` gains
+  `null_sensitivity` and `rng_seed`.
+- **Time-axis validation.** NaN/inf, duplicate and out-of-observation
+  alarm/seizure timestamps raise; stream `times` must be strictly
+  increasing. `evaluate_stream` splits the stream at gaps > 1.5 x cadence:
+  alarms never merge across a gap and gaps are unobserved time. Its
+  default `total_recording_time` is now `times[-1] + cadence` (was
+  `times.max() - times.min()`). README now states the inclusive
+  `[t_a + SPH, t_a + SPH + SOP]` window the code uses.
+- **Detection.** Input validation (binary labels, finite scores,
+  non-empty); Brier computed for a single class, None for scores outside
+  [0, 1]; new `average_precision` and `pr_auc_trapezoidal` (`pr_auc` is a
+  deprecated alias of `average_precision`); `fp_unit = "sample"` — detection
+  FP/hr counts false-positive samples.
+- **Tests.** Regression tests with written expected values for every
+  review item; property-based tests (hypothesis, added to the `test` and
+  `dev` extras) against brute-force oracles for matching, time in warning,
+  bridge bounds, interval algebra, policy application and p-values.
+  Duplicate test names that shadowed each other are now distinct
+  (`test_policy.py`).
+
+### Added
+
+- **Sampled-event regime** — `sampled_events.evaluate_sampled_events(scores,
+  labels, *, threshold, seizure_ids=None, patient_ids=None, name="")` for
+  event-sampled data (seizure samples plus sampled controls). Reports pooled
+  and per-patient AUC, seizure-level sensitivity at a threshold, event
+  sensitivity and control specificity. FP/hr and time in warning are never
+  computed from sampled events: they are NaN, with the reason in
+  `not_computable`.
+- `forecasting.evaluate(..., observed_intervals=...)`: the observed time
+  axis. Time in warning, FP denominator and interictal opportunities are
+  restricted to it.
+- `SampleToAlarmBounds.alarm_sensitivity_independent`,
+  `alarm_to_sample(...)["sample_sensitivity_independent"]`,
+  `bridge.windows_per_sop`.
+- `MetricsReport.useful_alarm_fraction` and `MetricsReport.fp_unit`
+  (`"alarm"` for forecasting).
+- Forecasting `extras`: `n_censored_alarms`, `n_false_alarms_peri_ictal`,
+  `n_useful_alarms`, `n_alarms_decided`, `n_matched_one_to_one`,
+  `n_fp_opportunities`, `observed_seconds`, `observed_intervals`,
+  `time_in_warning_seconds`, `time_in_warning_censored_seconds`,
+  `fp_denominator_seconds`.
+
+### Changed (breaking)
+
+- **Bridge bounds no longer assume independence.**
+  `alarm_sensitivity_upper` is now `min(1, K*s)` (Boole), valid under any
+  window dependence; the old `1 - (1 - s)^K` was the independence value and
+  could be exceeded (K=2, hits [1,0],[0,1]: s=0.5, alarm sensitivity 1.0 >
+  0.75). It is kept as `alarm_sensitivity_independent`. The inverse lower
+  bound `sample_sensitivity_lower` is now `A/K`. AUROC cannot be converted;
+  the docs say so.
+- **Time in warning is clipped to observed time** (forecasting and
+  `sensitivity_tiw`). T=100 s, alarm at 99 s, SOP 20 s: 0.01, not 0.20.
+  An alarm whose window runs into unobserved time without catching a
+  seizure is censored: reported, not counted as a false alarm.
+- **Single-unit classification scores.** `ppv` is now an alias of
+  `useful_alarm_fraction` = useful alarms / decided alarms (one alarm
+  catching two seizures plus one false alarm: 1/2, was 2/3).
+  `forecasting_f1` uses a one-to-one alarm-seizure matching:
+  `2M / (alarms + seizures)`.
+- **FP/hr numerator** counts only false alarms starting in the denominator
+  time; false alarms in excluded peri-ictal time are reported separately.
+  A zero denominator gives NaN instead of dividing by an epsilon.
+- **TN** counts SOP-long interictal opportunities (cut per contiguous
+  segment) holding no counted false alarm; several false alarms in one
+  opportunity count once (was `floor(interictal / SOP) - FP`).
+  `specificity = TN / n_opportunities`.
+- `_classification.alarm_classification` (private) takes keyword counts.
+
 ## [0.2.1] - 2026-10-02
 
 - Keep matplotlib optional when callers supply axes and provide actionable errors when plots need it.

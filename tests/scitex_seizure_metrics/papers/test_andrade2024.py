@@ -1,5 +1,6 @@
 """Smoke test for papers.andrade2024.metrics()."""
 import numpy as np
+
 from scitex_seizure_metrics.papers import andrade2024
 
 
