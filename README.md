@@ -99,6 +99,31 @@ the README, the docstrings, and the cited papers.
 
 ## Quick Start
 
+### Try it first
+
+Compute the area under the ROC curve on invented labels and scores.
+
+```bash
+pip install scitex-seizure-metrics
+```
+
+Copy this into `example.py` and run `python example.py`.
+
+```python
+from scitex_seizure_metrics import detection
+
+result = detection.evaluate([0, 0, 1, 1], [0.1, 0.2, 0.8, 0.9], threshold=0.5, fs=1)
+print(f"Example AUROC: {result.roc_auc:.2f}")
+```
+
+It prints:
+
+```text
+Example AUROC: 1.00
+```
+
+Tested with 0.3.0.
+
 ```python
 from scitex_seizure_metrics import detection, forecasting, AlarmPolicy
 
